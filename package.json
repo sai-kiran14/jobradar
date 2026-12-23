@@ -1,0 +1,12 @@
+{
+  "name": "jobradar",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Personal job monitor on Google Apps Script with Telegram alerts",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "push": "clasp push",
+    "deploy": "clasp push && clasp deploy --description \"JobRadar\""
+  },
+  "license": "AGPL-3.0-only"
+}

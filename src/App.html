@@ -1,0 +1,390 @@
+<script>
+  const PRESETS = {
+    'Full Stack Engineer': {
+      titleKeywords: 'full stack, fullstack, full-stack, software engineer, software developer',
+      skills: 'React, Java, Spring Boot, AWS, TypeScript, Node.js',
+      excludeTitle: 'manager, director, intern, principal, staff, lead',
+      locations: 'Remote, United States', workplaces: ['remote', 'hybrid'], employmentTypes: ['full-time'],
+      sponsorship: 'hide_no',
+    },
+    'AI Engineer': {
+      titleKeywords: 'ai engineer, machine learning engineer, ml engineer, genai, llm engineer, applied ai',
+      skills: 'Python, GenAI, LLM, AWS, PyTorch, RAG',
+      excludeTitle: 'manager, director, intern, principal, research scientist',
+      locations: 'Remote, United States', workplaces: ['remote', 'hybrid'], employmentTypes: ['full-time'],
+      sponsorship: 'hide_no',
+    },
+    'Backend Engineer': {
+      titleKeywords: 'backend engineer, back end engineer, backend developer, java developer, software engineer',
+      skills: 'Java, Spring Boot, Microservices, AWS, Kafka, SQL',
+      excludeTitle: 'manager, director, intern, principal',
+      locations: 'Remote, United States', workplaces: ['remote', 'hybrid'], employmentTypes: ['full-time'],
+      sponsorship: 'hide_no',
+    },
+  };
+  const SOURCE_NOTES = {
+    remoteok: 'Remote jobs, updated hourly',
+    remotive: 'Remote jobs, delayed 24h by Remotive, checked 4×/day',
+    arbeitnow: 'Mostly Europe',
+    adzuna: 'Broad search, needs a free key',
+    greenhouse: 'Companies you watch',
+    lever: 'Companies you watch',
+    ashby: 'Companies you watch',
+  };
+  const SPONSOR_TEXT = { yes: 'Sponsorship mentioned', no: 'No sponsorship', unknown: 'Sponsorship not mentioned' };
+
+  let state = null;
+  let jobFilter = { profileId: '', top: false };
+
+  const $ = (sel) => document.querySelector(sel);
+  const esc = (s) => String(s === null || s === undefined ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const list = (v) => (Array.isArray(v) ? v : String(v || '').split(',')).map((x) => String(x).trim()).filter(Boolean);
+
+  function api(fn, ...args) {
+    return new Promise((resolve, reject) => {
+      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fn](...args);
+    });
+  }
+
+  function toast(msg, isError) {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.className = 'show' + (isError ? ' error' : '');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => { t.className = ''; }, isError ? 5000 : 2500);
+  }
+
+  async function call(fn, args, busyEl, okMsg) {
+    if (busyEl) busyEl.disabled = true;
+    try {
+      const result = await api(fn, ...(args || []));
+      if (okMsg) toast(okMsg);
+      return result;
+    } catch (e) {
+      toast((e && e.message) || String(e), true);
+      throw e;
+    } finally {
+      if (busyEl) busyEl.disabled = false;
+    }
+  }
+
+  function ago(iso) {
+    if (!iso) return '';
+    const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+    if (mins < 60) return mins + 'm ago';
+    if (mins < 48 * 60) return Math.round(mins / 60) + 'h ago';
+    return Math.round(mins / 1440) + 'd ago';
+  }
+
+  function greeting() {
+    const h = new Date().getHours();
+    const part = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+    const name = state.settings.displayName;
+    return part + (name ? ', ' + name : '') + ' 👋';
+  }
+
+  function setState(s) {
+    state = s;
+    renderDashboard();
+    renderSettings();
+  }
+
+  function renderDashboard() {
+    $('#greeting').textContent = greeting();
+    const run = state.lastRun;
+    $('#status-line').innerHTML = state.monitoring
+      ? '<span class="dot on"></span> Monitoring active' + (run ? ' · last check ' + esc(ago(run.at)) : '')
+      : '<span class="dot"></span> Monitoring paused';
+    $('#stat-new').textContent = state.stats.newJobs;
+    $('#stat-top').textContent = state.stats.topMatches;
+    $('#stat-profiles').textContent = state.stats.activeProfiles;
+
+    const steps = [
+      [state.profiles.length > 0, 'Add a search profile', 'new-profile'],
+      [state.telegram.hasToken && state.telegram.hasChat, 'Connect Telegram for alerts', 'go-settings'],
+      [state.monitoring, 'Turn on monitoring', 'go-settings'],
+    ];
+    $('#setup-card').innerHTML = steps.every((s) => s[0]) ? '' :
+      '<div class="card setup"><h3>Get set up</h3><ol>' + steps.map(([done, text, action]) =>
+        '<li class="' + (done ? 'done' : '') + '">' + (done ? esc(text) :
+          '<a href="#" data-action="' + action + '">' + esc(text) + '</a>') + '</li>').join('') + '</ol></div>';
+
+    $('#profile-list').innerHTML = state.profiles.length ? state.profiles.map(profileCard).join('') :
+      '<div class="empty">No profiles yet. Add one to start finding jobs.</div>';
+  }
+
+  function profileCard(p) {
+    const where = [list(p.locations).join(' · '), list(p.workplaces).join('/'), list(p.employmentTypes).join('/')]
+      .filter(Boolean).join(' · ');
+    const on = p.enabled !== false;
+    return '<div class="card">' +
+      '<div class="profile-head"><h3>' + esc(p.name) + '</h3>' +
+      '<input type="checkbox" class="switch" data-action="toggle-profile" data-id="' + esc(p.id) + '"' + (on ? ' checked' : '') +
+      ' aria-label="Monitoring for ' + esc(p.name) + '"></div>' +
+      '<div class="meta">' + esc(where || 'Anywhere') + '</div>' +
+      '<div class="meta">' + esc(list(p.skills).slice(0, 6).join(' · ')) + '</div>' +
+      '<div class="count">' + (p.seeded === false ? 'First scan pending…' : p.newCount + ' new match' + (p.newCount === 1 ? '' : 'es')) + '</div>' +
+      '<div class="actions">' +
+      '<button class="btn small" data-action="view-jobs" data-id="' + esc(p.id) + '">View jobs</button>' +
+      '<a class="btn small" href="' + esc(p.linkedin) + '" target="_blank" rel="noopener">LinkedIn 24h</a>' +
+      '<a class="btn small" href="' + esc(p.linkedinHour) + '" target="_blank" rel="noopener">LinkedIn 1h</a>' +
+      '<a class="btn small" href="' + esc(p.indeed) + '" target="_blank" rel="noopener">Indeed</a>' +
+      '<button class="btn small" data-action="edit-profile" data-id="' + esc(p.id) + '">Edit</button>' +
+      '</div></div>';
+  }
+
+  function jobCard(j) {
+    const statusButtons = j.status === 'new'
+      ? '<button class="btn small" data-action="status" data-status="saved" data-key="' + esc(j.key) + '">⭐ Save</button>' +
+        '<button class="btn small" data-action="status" data-status="dismissed" data-key="' + esc(j.key) + '">✖ Dismiss</button>'
+      : j.status === 'saved'
+        ? '<button class="btn small" data-action="status" data-status="applied" data-key="' + esc(j.key) + '">✓ Applied</button>' +
+          '<button class="btn small" data-action="status" data-status="dismissed" data-key="' + esc(j.key) + '">Remove</button>'
+        : '<span class="muted small">Applied ✓</span>';
+    const facts = [j.location, j.salaryLabel !== 'Not listed' ? '💰 ' + j.salaryLabel : '', j.postedAt ? 'Posted ' + ago(j.postedAt) : '']
+      .filter(Boolean).map(esc).join(' · ');
+    return '<div class="card job" data-job="' + esc(j.key) + '">' +
+      '<div class="profile-head"><h3>' + esc(j.title) + '</h3><span class="score">' + esc(j.score) + '%</span></div>' +
+      '<div class="company">' + esc(j.company) + '</div>' +
+      '<div class="meta">' + facts + '</div>' +
+      '<div style="margin-top:6px"><span class="badge ' + esc(j.sponsorship || 'unknown') + '">' +
+      esc(SPONSOR_TEXT[j.sponsorship] || SPONSOR_TEXT.unknown) + '</span>' +
+      (j.years ? '<span class="badge unknown">' + esc(j.years) + '+ yrs</span>' : '') +
+      list(j.skills).map((s) => '<span class="tag">' + esc(s) + '</span>').join('') + '</div>' +
+      (j.snippet ? '<div class="snippet">' + esc(j.snippet) + '</div>' : '') +
+      '<div class="actions"><a class="btn small primary" href="' + esc(j.url) + '" target="_blank" rel="noopener">Open job ↗</a>' +
+      statusButtons + '</div>' +
+      '<div class="muted small" style="margin-top:6px">via ' + esc(j.sourceLabel) + ' · found ' + esc(ago(j.discoveredAt)) + '</div>' +
+      '</div>';
+  }
+
+  async function loadJobs() {
+    const el = $('#job-list');
+    el.innerHTML = '<div class="empty">Loading…</div>';
+    $('#job-filters').innerHTML = ['<button class="chip' + (!jobFilter.profileId && !jobFilter.top ? ' active' : '') + '" data-action="filter" data-id="">All</button>',
+      '<button class="chip' + (jobFilter.top ? ' active' : '') + '" data-action="filter" data-top="1">Top matches</button>']
+      .concat(state.profiles.map((p) => '<button class="chip' + (jobFilter.profileId === p.id ? ' active' : '') +
+        '" data-action="filter" data-id="' + esc(p.id) + '">' + esc(p.name) + '</button>')).join('');
+    const jobs = await call('getJobs', [{ statuses: ['new'], profileId: jobFilter.profileId }]);
+    const shown = jobFilter.top ? jobs.filter((j) => Number(j.score) >= 70) : jobs;
+    el.innerHTML = shown.length ? shown.map(jobCard).join('') :
+      '<div class="empty">No new jobs here yet. New matches show up after each scan.</div>';
+  }
+
+  async function loadSaved() {
+    const el = $('#saved-list');
+    el.innerHTML = '<div class="empty">Loading…</div>';
+    const jobs = await call('getJobs', [{ statuses: ['saved', 'applied'] }]);
+    el.innerHTML = jobs.length ? jobs.map(jobCard).join('') : '<div class="empty">Jobs you save show up here.</div>';
+  }
+
+  function renderTelegram() {
+    const t = state.telegram;
+    let html = '<h3>Telegram alerts</h3>';
+    if (!t.hasToken) {
+      html += '<ol class="steps">' +
+        '<li>In Telegram, open <a href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather</a> and send <code>/newbot</code>.</li>' +
+        '<li>Pick a name and a username ending in <code>bot</code>.</li>' +
+        '<li>Copy the token it gives you and paste it here. It is stored privately in your script and never shown again.</li></ol>' +
+        '<label class="field">Bot token <input id="tg-token" type="password" autocomplete="off" placeholder="123456789:AA..."></label>' +
+        '<button class="btn primary" data-action="save-token">Save token</button>';
+    } else if (!t.hasChat) {
+      const link = 'https://t.me/' + encodeURIComponent(t.botName || '');
+      html += '<p>Bot <b>@' + esc(t.botName) + '</b> is ready. Now let it message you:</p>' +
+        '<ol class="steps"><li><a href="' + link + '" target="_blank" rel="noopener">Open @' + esc(t.botName) + '</a> and press <b>Start</b>.</li>' +
+        '<li>Come back and press Connect.</li></ol>' +
+        '<div class="actions"><button class="btn primary" data-action="connect-chat">Connect</button>' +
+        '<button class="btn" data-action="disconnect-tg">Use a different bot</button></div>';
+    } else {
+      html += '<p class="ok">✓ Connected to @' + esc(t.botName) + '</p>' +
+        '<div class="actions"><button class="btn" data-action="test-alert">Send test alert</button>' +
+        '<button class="btn danger" data-action="disconnect-tg">Disconnect</button></div>';
+    }
+    $('#telegram-card').innerHTML = html;
+  }
+
+  function renderSettings() {
+    renderTelegram();
+    const s = state.settings;
+    $('#monitoring-toggle').checked = state.monitoring;
+    $('#interval').value = String(s.intervalMinutes);
+    const run = state.lastRun;
+    $('#last-run').innerHTML = run
+      ? 'Last scan ' + esc(ago(run.at)) + ': ' + esc(run.fetched) + ' jobs checked, ' + esc(run.newMatches) + ' new matches, ' +
+        esc(run.notified) + ' alerts sent' + (run.errors && run.errors.length ? '<br><span class="warn">Issues: ' + esc(run.errors.slice(0, 6).join('; ')) +
+        (run.errors.length > 6 ? ' …' : '') + '</span>' : '')
+      : 'No scans yet.';
+    const f = $('#settings-form');
+    if (!f.dataset.dirty) {
+      f.displayName.value = s.displayName || '';
+      f.maxAgeDays.value = s.maxAgeDays;
+      f.maxAlertsPerScan.value = s.maxAlertsPerScan;
+      f.emailDigest.checked = !!s.emailDigest;
+      f.adzunaCountry.value = s.adzunaCountry || 'us';
+      f.adzunaAppId.placeholder = state.adzunaConfigured ? 'saved (leave blank to keep)' : 'not set';
+      f.adzunaAppKey.placeholder = state.adzunaConfigured ? 'saved (leave blank to keep)' : 'not set';
+      f.boards.value = (s.boards || []).join('\n');
+      $('#source-toggles').innerHTML = Object.keys(state.sourceLabels).map((k) =>
+        '<label class="row-toggle"><span>' + esc(state.sourceLabels[k]) + ' <span class="muted small">· ' + esc(SOURCE_NOTES[k] || '') +
+        '</span></span><input type="checkbox" class="switch" name="src_' + k + '"' + (s.sources[k] ? ' checked' : '') + '></label>').join('');
+    }
+    $('#sheet-link').href = state.sheetUrl;
+  }
+
+  function showView(name) {
+    document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
+    document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.nav === name));
+    window.scrollTo(0, 0);
+    if (name === 'jobs') loadJobs();
+    if (name === 'saved') loadSaved();
+  }
+
+  function openProfile(p) {
+    const f = $('#profile-form');
+    f.reset();
+    // reset() leaves hidden inputs alone, so a stale id would make "Add" overwrite the last edited profile.
+    f.elements.id.value = (p && p.id) || '';
+    const data = p || {};
+    $('#profile-title').textContent = p ? 'Edit profile' : 'New profile';
+    $('#delete-profile').style.visibility = p ? 'visible' : 'hidden';
+    $('#presets').innerHTML = p ? '' : '<span class="muted small" style="align-self:center">Start from:</span>' +
+      Object.keys(PRESETS).map((n) => '<button type="button" class="chip" data-action="preset" data-name="' + esc(n) + '">' + esc(n) + '</button>').join('');
+    fillProfileForm(Object.assign({ sponsorship: 'any', workplaces: ['remote', 'hybrid'], employmentTypes: ['full-time'], locations: 'Remote, United States' }, data));
+    $('#profile-dialog').showModal();
+  }
+
+  function fillProfileForm(p) {
+    const f = $('#profile-form');
+    ['id', 'name', 'titleKeywords', 'skills', 'mustHave', 'excludeTitle', 'excludeText', 'locations', 'minSalary', 'maxYears', 'sponsorship']
+      .forEach((k) => { if (p[k] !== undefined) f.elements[k].value = p[k]; });
+    ['workplaces', 'employmentTypes'].forEach((k) => {
+      const chosen = list(p[k]);
+      f.querySelectorAll('input[name=' + k + ']').forEach((cb) => { cb.checked = chosen.includes(cb.value); });
+    });
+  }
+
+  function readProfileForm() {
+    const f = $('#profile-form');
+    const out = {};
+    ['id', 'name', 'titleKeywords', 'skills', 'mustHave', 'excludeTitle', 'excludeText', 'locations', 'minSalary', 'maxYears', 'sponsorship']
+      .forEach((k) => { out[k] = f.elements[k].value.trim(); });
+    ['workplaces', 'employmentTypes'].forEach((k) => {
+      out[k] = Array.from(f.querySelectorAll('input[name=' + k + ']:checked')).map((cb) => cb.value).join(',');
+    });
+    if (!out.id) delete out.id;
+    return out;
+  }
+
+  document.addEventListener('click', async (e) => {
+    const nav = e.target.closest('[data-nav]');
+    if (nav) {
+      if (nav.dataset.top) jobFilter = { profileId: '', top: true };
+      else if (nav.dataset.nav === 'jobs') jobFilter = { profileId: '', top: false };
+      showView(nav.dataset.nav);
+      return;
+    }
+    const el = e.target.closest('[data-action]');
+    if (!el) return;
+    const a = el.dataset.action;
+    if (el.tagName === 'A' && el.getAttribute('href') === '#') e.preventDefault();
+
+    if (a === 'new-profile') openProfile(null);
+    else if (a === 'go-settings') showView('settings');
+    else if (a === 'edit-profile') openProfile(state.profiles.find((p) => p.id === el.dataset.id));
+    else if (a === 'close-dialog') $('#profile-dialog').close();
+    else if (a === 'preset') {
+      fillProfileForm(Object.assign({ name: el.dataset.name }, PRESETS[el.dataset.name]));
+    } else if (a === 'delete-profile') {
+      const id = $('#profile-form').elements.id.value;
+      if (id && confirm('Delete this profile? Jobs it already found stay in your sheet.')) {
+        setState(await call('deleteProfile', [id], el, 'Profile deleted'));
+        $('#profile-dialog').close();
+      }
+    } else if (a === 'toggle-profile') {
+      setState(await call('saveProfile', [{ id: el.dataset.id, enabled: el.checked }], el, el.checked ? 'Profile on' : 'Profile paused'));
+    } else if (a === 'view-jobs') {
+      jobFilter = { profileId: el.dataset.id, top: false };
+      showView('jobs');
+    } else if (a === 'filter') {
+      jobFilter = { profileId: el.dataset.id || '', top: !!el.dataset.top };
+      loadJobs();
+    } else if (a === 'refresh-jobs') loadJobs();
+    else if (a === 'status') {
+      await call('setJobStatus', [el.dataset.key, el.dataset.status], el,
+        { saved: 'Saved', dismissed: 'Dismissed', applied: 'Marked applied' }[el.dataset.status]);
+      const card = el.closest('.job');
+      if (card) card.remove();
+      api('getAppState').then(setState);
+    } else if (a === 'save-token') {
+      setState(await call('saveTelegramToken', [$('#tg-token').value], el, 'Bot token saved'));
+    } else if (a === 'connect-chat') {
+      setState(await call('connectTelegramChat', [], el, 'Connected! Check Telegram.'));
+    } else if (a === 'test-alert') {
+      await call('sendTestAlert', [], el, 'Test alert sent');
+    } else if (a === 'disconnect-tg') {
+      if (confirm('Disconnect Telegram? Alerts stop until you connect again.')) setState(await call('disconnectTelegram', [], el, 'Disconnected'));
+    } else if (a === 'scan-now') {
+      el.textContent = 'Scanning…';
+      try {
+        const s = await call('scanNow', [], el);
+        setState(s);
+        const r = s.scanResult || {};
+        toast(r.skipped ? 'A scan is already running' : 'Scan done: ' + (r.newMatches || 0) + ' new matches');
+      } finally {
+        el.textContent = 'Scan now';
+      }
+    }
+  });
+
+  $('#monitoring-toggle').addEventListener('change', async (e) => {
+    setState(await call('setMonitoring', [e.target.checked, Number($('#interval').value)], e.target,
+      e.target.checked ? 'Monitoring on' : 'Monitoring paused'));
+  });
+  $('#interval').addEventListener('change', async (e) => {
+    setState(await call('setMonitoring', [state.monitoring, Number(e.target.value)], e.target, 'Interval updated'));
+  });
+
+  $('#profile-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.submitter;
+    const data = readProfileForm();
+    if (!data.titleKeywords && !data.skills) {
+      toast('Add at least one job title or skill', true);
+      return;
+    }
+    setState(await call('saveProfile', [data], btn, 'Profile saved. Its first scan fills your dashboard without alerts.'));
+    $('#profile-dialog').close();
+  });
+
+  $('#settings-form').addEventListener('input', (e) => { e.currentTarget.dataset.dirty = '1'; });
+  $('#settings-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    const sources = {};
+    Object.keys(state.sourceLabels).forEach((k) => { sources[k] = f['src_' + k].checked; });
+    const input = {
+      displayName: f.displayName.value.trim(),
+      maxAgeDays: Number(f.maxAgeDays.value) || 7,
+      maxAlertsPerScan: Number(f.maxAlertsPerScan.value) || 8,
+      emailDigest: f.emailDigest.checked,
+      adzunaCountry: f.adzunaCountry.value,
+      boards: f.boards.value.split('\n').map((x) => x.trim()).filter(Boolean),
+      sources,
+    };
+    if (f.adzunaAppId.value.trim()) input.adzunaAppId = f.adzunaAppId.value.trim();
+    if (f.adzunaAppKey.value.trim()) input.adzunaAppKey = f.adzunaAppKey.value.trim();
+    const result = await call('saveSettings', [input], e.submitter, 'Settings saved');
+    delete f.dataset.dirty;
+    f.adzunaAppId.value = '';
+    f.adzunaAppKey.value = '';
+    setState(result);
+    $('#board-warning').textContent = result.unrecognizedBoards && result.unrecognizedBoards.length
+      ? 'Not recognized (skipped): ' + result.unrecognizedBoards.join(', ') : '';
+  });
+
+  api('getAppState').then(setState).catch((e) => {
+    $('#greeting').textContent = 'Could not load';
+    toast((e && e.message) || String(e), true);
+  });
+</script>

@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="theme-color" content="#0f172a">
+  <?!= include('Styles'); ?>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="logo">◎</span> JobRadar</div>
+    <button class="icon-btn" data-nav="settings" aria-label="Settings">⚙</button>
+  </header>
+
+  <main>
+    <section id="view-dashboard" class="view active">
+      <h1 id="greeting">Loading…</h1>
+      <div id="status-line" class="status-line"></div>
+      <div id="setup-card"></div>
+      <div class="stats">
+        <button class="stat" data-nav="jobs"><b id="stat-new">–</b><span>New jobs</span></button>
+        <button class="stat" data-nav="jobs" data-top="1"><b id="stat-top">–</b><span>Top matches</span></button>
+        <button class="stat" data-nav="dashboard"><b id="stat-profiles">–</b><span>Profiles</span></button>
+      </div>
+      <div class="section-head">
+        <h2>My search profiles</h2>
+        <button class="link-btn" data-action="new-profile">+ Add</button>
+      </div>
+      <div id="profile-list"></div>
+    </section>
+
+    <section id="view-jobs" class="view">
+      <div class="section-head"><h2>New jobs</h2><button class="link-btn" data-action="refresh-jobs">↻ Refresh</button></div>
+      <div id="job-filters" class="chips"></div>
+      <div id="job-list"></div>
+    </section>
+
+    <section id="view-saved" class="view">
+      <div class="section-head"><h2>Saved &amp; applied</h2></div>
+      <div id="saved-list"></div>
+    </section>
+
+    <section id="view-settings" class="view">
+      <h2>Settings</h2>
+      <div id="telegram-card" class="card"></div>
+
+      <div class="card">
+        <h3>Monitoring</h3>
+        <label class="row-toggle">
+          <span>Check for new jobs automatically</span>
+          <input type="checkbox" id="monitoring-toggle" class="switch">
+        </label>
+        <label class="field">Check every
+          <select id="interval">
+            <option value="15">15 minutes</option>
+            <option value="30">30 minutes</option>
+            <option value="60">hour</option>
+          </select>
+        </label>
+        <div id="last-run" class="muted small"></div>
+        <button class="btn" data-action="scan-now">Scan now</button>
+      </div>
+
+      <form id="settings-form" class="card">
+        <h3>Alerts</h3>
+        <label class="field">Your name <input name="displayName" placeholder="Sai"></label>
+        <label class="field">Only alert on jobs posted within (days)
+          <input name="maxAgeDays" type="number" min="1" max="30">
+        </label>
+        <label class="field">Most Telegram alerts per scan (rest are summarized)
+          <input name="maxAlertsPerScan" type="number" min="1" max="30">
+        </label>
+        <label class="row-toggle"><span>Also email me each scan's matches</span><input type="checkbox" name="emailDigest" class="switch"></label>
+
+        <h3>Sources</h3>
+        <div id="source-toggles"></div>
+        <details class="sub">
+          <summary>Adzuna API key (optional, free, broad US search)</summary>
+          <p class="muted small">Get a free key at <a href="https://developer.adzuna.com/signup" target="_blank" rel="noopener">developer.adzuna.com</a>. Stored privately in your script, never shown again.</p>
+          <label class="field">App ID <input name="adzunaAppId" autocomplete="off" placeholder="unchanged"></label>
+          <label class="field">App key <input name="adzunaAppKey" type="password" autocomplete="off" placeholder="unchanged"></label>
+          <label class="field">Country
+            <select name="adzunaCountry">
+              <option value="us">United States</option><option value="ca">Canada</option><option value="gb">United Kingdom</option>
+              <option value="in">India</option><option value="de">Germany</option><option value="au">Australia</option>
+            </select>
+          </label>
+        </details>
+
+        <h3>Companies to watch</h3>
+        <p class="muted small">One per line. Paste a careers page link from Greenhouse, Lever or Ashby (for example <code>https://jobs.ashbyhq.com/openai</code>) or write <code>greenhouse:stripe</code>. These are checked every scan and post the freshest jobs.</p>
+        <textarea name="boards" rows="8" spellcheck="false"></textarea>
+        <div id="board-warning" class="warn small"></div>
+
+        <button class="btn primary" type="submit">Save settings</button>
+      </form>
+
+      <div class="card">
+        <h3>Your data</h3>
+        <p class="muted small">Everything is stored in a private Google Sheet in your Drive.</p>
+        <a id="sheet-link" class="btn" target="_blank" rel="noopener">Open data sheet</a>
+      </div>
+      <p class="muted small center">Jobs from Remote OK, Remotive, Arbeitnow and Adzuna link back to their listings on those sites.</p>
+    </section>
+  </main>
+
+  <nav class="tabs">
+    <button data-nav="dashboard" class="active"><span>◉</span>Dashboard</button>
+    <button data-nav="jobs"><span>☰</span>Jobs</button>
+    <button data-nav="saved"><span>★</span>Saved</button>
+    <button data-nav="settings"><span>⚙</span>Settings</button>
+  </nav>
+
+  <dialog id="profile-dialog">
+    <form id="profile-form" method="dialog">
+      <div class="dialog-head">
+        <h2 id="profile-title">New profile</h2>
+        <button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close">✕</button>
+      </div>
+      <div id="presets" class="chips"></div>
+      <input type="hidden" name="id">
+      <label class="field">Profile name <input name="name" required placeholder="Full Stack Engineer"></label>
+      <label class="field">Job titles to look for <small>comma separated, any of</small>
+        <input name="titleKeywords" placeholder="full stack, fullstack, software engineer"></label>
+      <label class="field">Skills to rank by <small>more matches = higher score</small>
+        <input name="skills" placeholder="React, Java, Spring Boot, AWS"></label>
+      <label class="field">Must mention <small>all of these, optional</small>
+        <input name="mustHave" placeholder=""></label>
+      <label class="field">Skip if the title has
+        <input name="excludeTitle" placeholder="manager, director, intern, principal"></label>
+      <label class="field">Skip if the description has
+        <input name="excludeText" placeholder="security clearance"></label>
+      <label class="field">Locations <small>"Remote", "United States", a city or state</small>
+        <input name="locations" placeholder="Remote, United States"></label>
+      <fieldset>
+        <legend>Workplace</legend>
+        <label><input type="checkbox" name="workplaces" value="remote"> Remote</label>
+        <label><input type="checkbox" name="workplaces" value="hybrid"> Hybrid</label>
+        <label><input type="checkbox" name="workplaces" value="onsite"> On-site</label>
+      </fieldset>
+      <fieldset>
+        <legend>Employment</legend>
+        <label><input type="checkbox" name="employmentTypes" value="full-time"> Full-time</label>
+        <label><input type="checkbox" name="employmentTypes" value="contract"> Contract</label>
+        <label><input type="checkbox" name="employmentTypes" value="part-time"> Part-time</label>
+        <label><input type="checkbox" name="employmentTypes" value="internship"> Internship</label>
+      </fieldset>
+      <div class="two">
+        <label class="field">Min salary (USD/yr) <input name="minSalary" type="number" step="5000" min="0" placeholder="120000"></label>
+        <label class="field">Max years asked <input name="maxYears" type="number" min="0" max="20" placeholder="6"></label>
+      </div>
+      <label class="field">Visa sponsorship
+        <select name="sponsorship">
+          <option value="any">Show all jobs</option>
+          <option value="hide_no">Hide jobs that say they won't sponsor</option>
+          <option value="only_yes">Only jobs that mention sponsorship</option>
+        </select>
+      </label>
+      <p class="muted small">Salary, experience and sponsorship filters only drop jobs that state them; jobs that don't say are kept.</p>
+      <div class="dialog-actions">
+        <button type="button" class="btn danger" data-action="delete-profile" id="delete-profile">Delete</button>
+        <button type="submit" class="btn primary">Save profile</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status"></div>
+  <?!= include('App'); ?>
+</body>
+</html>
