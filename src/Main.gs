@@ -29,6 +29,8 @@ function handleLinkAction(action, key) {
 
 // Run once from the editor: authorizes scopes, creates the sheet, starts monitoring.
 function setup() {
+  // Google lets people untick individual permissions; this asks again for any that are missing.
+  if (typeof ScriptApp.requireAllScopes === 'function') ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
   db();
   sheet('Jobs', JOB_HEADERS);
   sheet('Profiles', PROFILE_HEADERS);

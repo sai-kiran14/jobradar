@@ -204,6 +204,14 @@ test('resume: PDF goes through a temporary Google Doc that is always deleted', (
 
   gas.drive.failCreate = 'GoogleJsonResponseException: API call to drive.files.create failed with error: Google Drive API has not been used in project 123 before or it is disabled.';
   assert.throws(() => gas.run(`uploadResume({ name: 'cv3.pdf', mimeType: 'application/pdf', base64: ${JSON.stringify(b64('%PDF'))} })`), /Drive API is off for this script/);
+  gas.drive.failCreate = 'You do not have permission to call drive.files.create. Required permissions: https://www.googleapis.com/auth/drive.file';
+  assert.throws(() => gas.run(`uploadResume({ name: 'cv4.pdf', mimeType: 'application/pdf', base64: ${JSON.stringify(b64('%PDF'))} })`), /run "setup" again and tick the Google Drive box/);
+  gas.drive.failCreate = '';
+  gas.drive.unauthorized = true;
+  gas.drive.calls.length = 0;
+  assert.throws(() => gas.run(`uploadResume({ name: 'cv5.pdf', mimeType: 'application/pdf', base64: ${JSON.stringify(b64('%PDF'))} })`), /tick the Google Drive box/);
+  assert.equal(gas.drive.calls.length, 0, 'no Drive call without permission');
+  assert.ok(gas.drive.requiredAll >= 1, 'setup re-asks for missing permissions');
   assert.throws(() => gas.run(`uploadResume({ name: 'x.png', mimeType: 'image/png', base64: ${JSON.stringify(b64('png'))} })`), /PDF, Word/);
 });
 

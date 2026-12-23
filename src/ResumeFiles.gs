@@ -13,13 +13,28 @@ const CONVERTIBLE = {
 
 function driveError(e) {
   const msg = String((e && e.message) || e);
+  if (/do not have permission|insufficient.*scope|auth\/drive\.file/i.test(msg)) return new Error(DRIVE_PERMISSION_HELP);
   if (/has not been used|is disabled|accessNotConfigured/i.test(msg)) {
     return new Error('The Google Drive API is off for this script. In the Apps Script editor open Services (+), add "Drive API", then try again.');
   }
   return new Error('Google Drive could not read the file (' + msg.slice(0, 160) + '). Paste the text instead.');
 }
 
+const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const DRIVE_PERMISSION_HELP = 'JobRadar does not have permission to read files yet. In the Apps Script editor, run "setup" again and tick the Google Drive box ' +
+  '("See, edit, create and delete only the specific Google Drive files you use with this app"). Or paste the text instead.';
+
+function driveAuthorized() {
+  try {
+    const info = ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.FULL, [DRIVE_FILE_SCOPE]);
+    return info.getAuthorizationStatus() !== ScriptApp.AuthorizationStatus.REQUIRED;
+  } catch (e) {
+    return true;
+  }
+}
+
 function convertToText(bytes, mimeType, name) {
+  if (!driveAuthorized()) throw new Error(DRIVE_PERMISSION_HELP);
   // The Drive advanced service (see appsscript.json) also switches the Drive API on for the script's project.
   let created;
   try {

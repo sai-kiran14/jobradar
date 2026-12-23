@@ -111,6 +111,10 @@ function createGas(router) {
     ScriptApp: {
       getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/abc/exec' }),
       getOAuthToken: () => 'oauth-token',
+      AuthMode: { FULL: 'FULL' },
+      AuthorizationStatus: { REQUIRED: 'REQUIRED', NOT_REQUIRED: 'NOT_REQUIRED' },
+      requireAllScopes: () => { drive.requiredAll = (drive.requiredAll || 0) + 1; },
+      getAuthorizationInfo: () => ({ getAuthorizationStatus: () => (drive.unauthorized ? 'REQUIRED' : 'NOT_REQUIRED') }),
       getProjectTriggers: () => triggers.slice(),
       deleteTrigger: (t) => triggers.splice(triggers.indexOf(t), 1),
       newTrigger: (fn) => {
