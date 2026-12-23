@@ -124,7 +124,8 @@ function createGas(router) {
       sleep() {},
       getUuid: () => Math.random().toString(16).slice(2) + '00000000',
       base64Decode: (b64) => Array.from(Buffer.from(b64, 'base64')),
-      newBlob: (data) => ({
+      newBlob: (data, mimeType) => ({
+        mimeType,
         getBytes: () => Array.from(Buffer.from(String(data), 'utf8')),
         getDataAsString: () => Buffer.from(data).toString('utf8'),
       }),
@@ -132,6 +133,16 @@ function createGas(router) {
     MailApp: { sendEmail() {} },
     Session: { getEffectiveUser: () => ({ getEmail: () => 'me@example.com' }) },
     HtmlService: {},
+    Drive: {
+      Files: {
+        create: (meta, blob, opts) => {
+          drive.calls.push({ method: 'create', meta, mimeType: blob.mimeType, opts });
+          if (drive.failCreate) throw new Error(drive.failCreate);
+          return { id: 'tmpdoc1' };
+        },
+        remove: (id) => { drive.calls.push({ method: 'delete', id }); },
+      },
+    },
   };
   const ctx = vm.createContext(globals);
   const dir = path.join(__dirname, '..', 'src');

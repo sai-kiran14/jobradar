@@ -187,20 +187,23 @@ test('resume: PDF goes through a temporary Google Doc that is always deleted', (
   const { gas } = setupWorld();
   gas.drive.exportText = RESUME_TXT;
   gas.run(`uploadResume({ name: 'cv.pdf', mimeType: 'application/pdf', base64: ${JSON.stringify(b64('%PDF-1.4 fake'))} })`);
-  const [up, exp, del] = gas.drive.calls;
-  assert.equal(up.method, 'post');
-  assert.match(up.url, /upload\/drive\/v3\/files\?uploadType=multipart/);
-  assert.match(up.contentType, /^multipart\/related; boundary=/);
-  assert.equal(up.auth, 'Bearer oauth-token');
+  const [create, exp, del] = gas.drive.calls;
+  assert.equal(create.method, 'create');
+  assert.equal(create.meta.mimeType, 'application/vnd.google-apps.document');
+  assert.equal(create.mimeType, 'application/pdf');
   assert.match(exp.url, /files\/tmpdoc1\/export\?mimeType=text%2Fplain/);
-  assert.equal(del.method, 'delete');
+  assert.equal(exp.auth, 'Bearer oauth-token');
+  assert.deepEqual({ ...del }, { method: 'delete', id: 'tmpdoc1' });
   assert.equal(gas.run('getResume().fileName'), 'cv.pdf');
 
   gas.drive.calls.length = 0;
   gas.drive.failExport = true;
-  assert.throws(() => gas.run(`uploadResume({ name: 'cv2.pdf', mimeType: 'application/pdf', base64: ${JSON.stringify(b64('%PDF'))} })`), /Google Drive returned 500/);
+  assert.throws(() => gas.run(`uploadResume({ name: 'cv2.pdf', mimeType: 'application/pdf', base64: ${JSON.stringify(b64('%PDF'))} })`), /could not read the file \(500/);
   assert.equal(gas.drive.calls.pop().method, 'delete', 'temp doc deleted even when export fails');
   assert.equal(gas.run('getResume().fileName'), 'cv.pdf', 'old resume kept');
+
+  gas.drive.failCreate = 'GoogleJsonResponseException: API call to drive.files.create failed with error: Google Drive API has not been used in project 123 before or it is disabled.';
+  assert.throws(() => gas.run(`uploadResume({ name: 'cv3.pdf', mimeType: 'application/pdf', base64: ${JSON.stringify(b64('%PDF'))} })`), /Drive API is off for this script/);
   assert.throws(() => gas.run(`uploadResume({ name: 'x.png', mimeType: 'image/png', base64: ${JSON.stringify(b64('png'))} })`), /PDF, Word/);
 });
 

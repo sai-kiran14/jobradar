@@ -11,33 +11,40 @@ const CONVERTIBLE = {
   'application/vnd.oasis.opendocument.text': 'OpenDocument',
 };
 
-function driveRequest(url, options) {
-  const res = UrlFetchApp.fetch(url, Object.assign({
-    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
-    muteHttpExceptions: true,
-  }, options || {}));
-  const code = res.getResponseCode();
-  if (code >= 300) throw new Error('Google Drive returned ' + code + ': ' + res.getContentText().slice(0, 200));
-  return res;
+function driveError(e) {
+  const msg = String((e && e.message) || e);
+  if (/has not been used|is disabled|accessNotConfigured/i.test(msg)) {
+    return new Error('The Google Drive API is off for this script. In the Apps Script editor open Services (+), add "Drive API", then try again.');
+  }
+  return new Error('Google Drive could not read the file (' + msg.slice(0, 160) + '). Paste the text instead.');
 }
 
 function convertToText(bytes, mimeType, name) {
-  const boundary = 'jobradar' + Utilities.getUuid().replace(/-/g, '');
-  const meta = JSON.stringify({ name: 'JobRadar resume (temporary) ' + name, mimeType: 'application/vnd.google-apps.document' });
-  const head = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + meta +
-    '\r\n--' + boundary + '\r\nContent-Type: ' + mimeType + '\r\n\r\n';
-  const tail = '\r\n--' + boundary + '--';
-  const payload = [].concat(Utilities.newBlob(head).getBytes(), bytes, Utilities.newBlob(tail).getBytes());
-  const created = JSON.parse(driveRequest('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
-    method: 'post',
-    contentType: 'multipart/related; boundary=' + boundary,
-    payload,
-  }).getContentText());
+  // The Drive advanced service (see appsscript.json) also switches the Drive API on for the script's project.
+  let created;
   try {
-    return driveRequest('https://www.googleapis.com/drive/v3/files/' + created.id + '/export?mimeType=text%2Fplain').getContentText();
+    created = Drive.Files.create(
+      { name: 'JobRadar resume (temporary) ' + name, mimeType: 'application/vnd.google-apps.document' },
+      Utilities.newBlob(bytes, mimeType, name),
+      { fields: 'id' },
+    );
+  } catch (e) {
+    throw driveError(e);
+  }
+  try {
+    const res = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + created.id + '/export?mimeType=text%2Fplain', {
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+      muteHttpExceptions: true,
+    });
+    if (res.getResponseCode() >= 300) {
+      let reason = res.getContentText();
+      try { reason = JSON.parse(reason).error.message; } catch (ignored) { /* keep the raw text */ }
+      throw driveError(new Error(res.getResponseCode() + ' ' + reason));
+    }
+    return res.getContentText();
   } finally {
     try {
-      driveRequest('https://www.googleapis.com/drive/v3/files/' + created.id, { method: 'delete' });
+      Drive.Files.remove(created.id);
     } catch (e) {
       console.warn('Could not delete temporary resume doc %s: %s', created.id, e);
     }
