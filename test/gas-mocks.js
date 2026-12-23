@@ -6,6 +6,7 @@ const vm = require('node:vm');
 class FakeSheet {
   constructor(name) { this.name = name; this.rows = []; }
   getLastRow() { return this.rows.length; }
+  getLastColumn() { return this.rows.length ? Math.max(...this.rows.map((r) => r.length)) : 0; }
   ensure(r, c) {
     while (this.rows.length < r) this.rows.push([]);
     for (let i = 0; i < r; i++) while (this.rows[i].length < c) this.rows[i].push('');
@@ -33,6 +34,7 @@ class FakeRange {
     return this;
   }
   setValue(v) { return this.setValues([[v]]); }
+  getValue() { return this.getValues()[0][0]; }
   clearContent() { return this.setValues(Array.from({ length: this.nr }, () => Array(this.nc).fill(''))); }
   setFontWeight() { return this; }
   setNumberFormat() { return this; }
@@ -70,8 +72,17 @@ function createGas(router) {
   const telegram = [];
   const fetchLog = [];
 
+  const drive = { calls: [], exportText: '', failExport: false };
+
   function route(url, opts) {
     fetchLog.push(url);
+    if (url.includes('googleapis.com') && url.includes('drive')) {
+      const method = (opts && opts.method) || 'get';
+      drive.calls.push({ method, url, contentType: opts && opts.contentType, auth: opts && opts.headers && opts.headers.Authorization });
+      if (url.includes('/upload/drive/v3/files')) return fakeResponse(200, { id: 'tmpdoc1' });
+      if (url.includes('/export')) return drive.failExport ? fakeResponse(500, 'boom') : fakeResponse(200, drive.exportText);
+      if (method === 'delete') return fakeResponse(204, '');
+    }
     const tgMatch = /api\.telegram\.org\/bot[^/]+\/(\w+)/.exec(url);
     if (tgMatch) {
       const payload = JSON.parse((opts && opts.payload) || '{}');
@@ -99,6 +110,7 @@ function createGas(router) {
     UrlFetchApp: { fetch: route, fetchAll: (reqs) => reqs.map((r) => route(r.url, r)) },
     ScriptApp: {
       getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/abc/exec' }),
+      getOAuthToken: () => 'oauth-token',
       getProjectTriggers: () => triggers.slice(),
       deleteTrigger: (t) => triggers.splice(triggers.indexOf(t), 1),
       newTrigger: (fn) => {
@@ -108,7 +120,15 @@ function createGas(router) {
       },
     },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
-    Utilities: { sleep() {}, getUuid: () => Math.random().toString(16).slice(2) + '00000000' },
+    Utilities: {
+      sleep() {},
+      getUuid: () => Math.random().toString(16).slice(2) + '00000000',
+      base64Decode: (b64) => Array.from(Buffer.from(b64, 'base64')),
+      newBlob: (data) => ({
+        getBytes: () => Array.from(Buffer.from(String(data), 'utf8')),
+        getDataAsString: () => Buffer.from(data).toString('utf8'),
+      }),
+    },
     MailApp: { sendEmail() {} },
     Session: { getEffectiveUser: () => ({ getEmail: () => 'me@example.com' }) },
     HtmlService: {},
@@ -118,7 +138,7 @@ function createGas(router) {
   fs.readdirSync(dir).filter((f) => f.endsWith('.gs')).sort().forEach((f) => {
     vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f });
   });
-  return { ctx, run: (code) => vm.runInContext(code, ctx), store, ss, triggers, telegram, fetchLog };
+  return { ctx, run: (code) => vm.runInContext(code, ctx), store, ss, triggers, telegram, fetchLog, drive };
 }
 
 module.exports = { createGas };

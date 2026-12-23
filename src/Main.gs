@@ -34,6 +34,8 @@ function setup() {
   sheet('Profiles', PROFILE_HEADERS);
   sheet('Seen', SEEN_HEADERS);
   sheet('Runs', RUN_HEADERS);
+  sheet('Descriptions', DESC_HEADERS);
+  sheet('Resume', RESUME_HEADERS);
   setMonitoring(true, getSettings().intervalMinutes);
   console.log('JobRadar ready. Data sheet: %s', db().getUrl());
 }
@@ -96,6 +98,7 @@ function getAppState() {
     monitoring: Boolean(monitoringTrigger()),
     lastRun: lastRun(),
     sheetUrl: db().getUrl(),
+    resume: resumeInfo(),
     sourceLabels: Object.keys(SOURCES).reduce((o, k) => Object.assign(o, { [k]: SOURCES[k].label }), {}),
   };
 }
@@ -211,4 +214,69 @@ function disconnectTelegram() {
 function scanNow() {
   const run = runScan();
   return Object.assign(getAppState(), { scanResult: run });
+}
+
+function resumeInfo() {
+  const r = getResume();
+  if (!r) return null;
+  return { fileName: r.fileName, updatedAt: r.updatedAt, chars: String(r.text).length, skills: extractSkills(r.text) };
+}
+
+// Re-scores every stored job that has a description, after the resume changes.
+function rescoreJobs() {
+  const resume = getResume();
+  const descriptions = readDescriptions();
+  const scores = {};
+  readJobs().forEach((j) => {
+    if (!resume) scores[j.key] = { score: '', missing: '' };
+    else if (descriptions[j.key]) {
+      const f = resumeFields(resume.text, descriptions[j.key], j.title);
+      scores[j.key] = { score: f.resumeScore, missing: f.resumeMissing };
+    }
+  });
+  writeResumeScores(scores);
+  return Object.keys(scores).length;
+}
+
+function uploadResume(file) {
+  const text = extractResumeText(file);
+  putResume(String(file.name || 'resume'), text);
+  rescoreJobs();
+  return getAppState();
+}
+
+function saveResumeText(text) {
+  const clean = String(text || '').trim();
+  if (clean.length < 200) throw new Error('Paste your whole resume (at least a few lines)');
+  putResume('Pasted text', clean);
+  rescoreJobs();
+  return getAppState();
+}
+
+function deleteResume() {
+  clearResume();
+  rescoreJobs();
+  return getAppState();
+}
+
+function requireResume() {
+  const r = getResume();
+  if (!r) throw new Error('Add your resume in the Resume tab first');
+  return r;
+}
+
+function analyzeJob(key) {
+  const resume = requireResume();
+  const job = readJobs().find((j) => j.key === key);
+  if (!job) throw new Error('Job not found');
+  const view = { key: job.key, title: job.title, company: job.company, url: job.url };
+  const description = readDescription(key);
+  if (!description) return { job: view, needsDescription: true };
+  return { job: view, analysis: analyzeResume(resume.text, description, job.title) };
+}
+
+function analyzeText(jobText, title) {
+  const resume = requireResume();
+  if (String(jobText || '').trim().length < 100) throw new Error('Paste the full job description');
+  return { job: { title: title || '' }, analysis: analyzeResume(resume.text, jobText, title || '') };
 }

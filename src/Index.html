@@ -40,6 +40,19 @@
       <div id="saved-list"></div>
     </section>
 
+    <section id="view-resume" class="view">
+      <h2>Resume</h2>
+      <div id="resume-card" class="card"></div>
+      <div class="card">
+        <h3>Check any job description</h3>
+        <p class="muted small">Paste a posting from LinkedIn, a company site or anywhere else to see how your resume matches it.</p>
+        <label class="field">Job title <small>optional</small><input id="jd-title" placeholder="Senior Full Stack Engineer"></label>
+        <label class="field">Job description<textarea id="jd-text" rows="8" placeholder="Paste the full job description here"></textarea></label>
+        <button class="btn primary" data-action="analyze-text">Check my resume</button>
+      </div>
+      <div id="jd-result"></div>
+    </section>
+
     <section id="view-settings" class="view">
       <h2>Settings</h2>
       <div id="telegram-card" class="card"></div>
@@ -108,6 +121,7 @@
     <button data-nav="dashboard" class="active"><span>◉</span>Dashboard</button>
     <button data-nav="jobs"><span>☰</span>Jobs</button>
     <button data-nav="saved"><span>★</span>Saved</button>
+    <button data-nav="resume"><span>📄</span>Resume</button>
     <button data-nav="settings"><span>⚙</span>Settings</button>
   </nav>
 
@@ -162,6 +176,16 @@
         <button type="submit" class="btn primary">Save profile</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="analysis-dialog">
+    <div class="dialog-body">
+      <div class="dialog-head">
+        <h2>Resume check</h2>
+        <button type="button" class="icon-btn" data-action="close-analysis" aria-label="Close">✕</button>
+      </div>
+      <div id="analysis-body"></div>
+    </div>
   </dialog>
 
   <div id="toast" role="status"></div>

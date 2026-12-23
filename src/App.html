@@ -88,6 +88,84 @@
     state = s;
     renderDashboard();
     renderSettings();
+    renderResume();
+  }
+
+  const IMPORTANCE = { required: 'required', preferred: 'nice to have', mentioned: 'mentioned' };
+
+  function renderResume() {
+    const r = state.resume;
+    const picker = '<label class="field">' + (r ? 'Replace with a new file' : 'Upload PDF, Word or text') +
+      '<input type="file" id="resume-file" accept=".pdf,.docx,.doc,.txt,.md,.rtf,.odt,application/pdf"></label>';
+    if (!r) {
+      $('#resume-card').innerHTML = '<h3>Your resume</h3>' +
+        '<p class="muted small">Stored only in your private JobRadar sheet. PDF and Word files are converted through a temporary Google Doc in your Drive, which is deleted right away.</p>' +
+        picker + '<details class="sub"><summary>Or paste the text</summary>' +
+        '<textarea id="resume-text" rows="8" placeholder="Paste your resume text"></textarea>' +
+        '<button class="btn primary" data-action="save-resume-text" style="margin-top:8px">Save resume</button></details>';
+      return;
+    }
+    $('#resume-card').innerHTML = '<h3>Your resume</h3>' +
+      '<p><b>' + esc(r.fileName) + '</b> <span class="muted small">· updated ' + esc(ago(r.updatedAt)) + '</span></p>' +
+      '<p class="muted small">' + r.skills.length + ' skills recognized. If one you have is missing, make sure it is spelled out in your resume.</p>' +
+      '<div>' + r.skills.map((x) => '<span class="skill have">' + esc(x) + '</span>').join('') + '</div>' +
+      picker + '<button class="btn danger small" data-action="delete-resume">Remove resume</button>';
+  }
+
+  function scoreClass(n) {
+    return n >= 70 ? 'high' : n >= 45 ? 'mid' : 'low';
+  }
+
+  function renderAnalysis(result) {
+    const a = result.analysis;
+    const job = result.job || {};
+    const chip = (sk, cls) => '<span class="skill ' + cls + ' ' + sk.importance + '">' + esc(sk.name) +
+      (sk.importance !== 'mentioned' ? ' <small>' + esc(IMPORTANCE[sk.importance]) + '</small>' : '') + '</span>';
+    const facts = [];
+    if (a.years.job) facts.push('Experience asked: ' + a.years.job + '+ years · your dated roles: ' + (a.years.resume === null ? 'no dates found' : 'about ' + a.years.resume + ' years'));
+    if (a.degree.job) facts.push('Degree asked: ' + a.degree.job + "'s · yours: " + (a.degree.resume ? a.degree.resume + "'s" : 'none found'));
+    return (job.title ? '<h3 style="margin-top:0">' + esc(job.title) + (job.company ? ' · ' + esc(job.company) : '') + '</h3>' : '') +
+      '<div class="ascore ' + scoreClass(a.score) + '"><b>' + a.score + '%</b><span class="muted small">resume match, weighted toward the skills the posting requires</span></div>' +
+      facts.map((f) => '<div class="facts">' + esc(f) + '</div>').join('') +
+      '<h3>Matched (' + a.matched.length + ')</h3><div>' + (a.matched.map((x) => chip(x, 'have')).join('') || '<span class="muted small">None</span>') + '</div>' +
+      '<h3>Missing (' + a.missing.length + ')</h3><div>' + (a.missing.map((x) => chip(x, 'miss')).join('') || '<span class="muted small">Nothing missing</span>') + '</div>' +
+      (a.otherTerms.length ? '<h3>Other terms in the posting</h3><p class="muted small">Tools or phrases your resume never mentions. Add them only if they apply to you.</p><div>' +
+        a.otherTerms.map((t) => '<span class="skill other">' + esc(t) + '</span>').join('') + '</div>' : '') +
+      '<h3>Before you apply</h3><ol class="tips">' + a.suggestions.map((x) => '<li>' + esc(x.text) + '</li>').join('') + '</ol>' +
+      '<p class="muted small">Only add skills and experience you really have.</p>' +
+      (job.url ? '<div class="actions"><a class="btn primary" href="' + esc(job.url) + '" target="_blank" rel="noopener">Open job ↗</a></div>' : '');
+  }
+
+  function readFileBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function openAnalysis(key, btn) {
+    if (!state.resume) {
+      toast('Add your resume first', true);
+      showView('resume');
+      return;
+    }
+    const body = $('#analysis-body');
+    body.innerHTML = '<div class="empty">Checking…</div>';
+    $('#analysis-dialog').showModal();
+    try {
+      const result = await call('analyzeJob', [key], btn);
+      body.innerHTML = result.needsDescription
+        ? '<h3 style="margin-top:0">' + esc(result.job.title) + ' · ' + esc(result.job.company) + '</h3>' +
+          '<p class="muted small">This job was found before descriptions were saved. Open it, copy the description and paste it here.</p>' +
+          '<div class="actions"><a class="btn small" href="' + esc(result.job.url) + '" target="_blank" rel="noopener">Open job ↗</a></div>' +
+          '<textarea id="dialog-jd" rows="8" placeholder="Paste the job description"></textarea>' +
+          '<button class="btn primary" data-action="analyze-pasted" data-title="' + esc(result.job.title) + '" data-url="' + esc(result.job.url) + '" style="margin-top:8px">Check my resume</button>'
+        : renderAnalysis(result);
+    } catch (e) {
+      $('#analysis-dialog').close();
+    }
   }
 
   function renderDashboard() {
@@ -144,6 +222,7 @@
         : '<span class="muted small">Applied ✓</span>';
     const facts = [j.location, j.salaryLabel !== 'Not listed' ? '💰 ' + j.salaryLabel : '', j.postedAt ? 'Posted ' + ago(j.postedAt) : '']
       .filter(Boolean).map(esc).join(' · ');
+    const hasResumeScore = j.resumeScore !== '' && j.resumeScore !== null && j.resumeScore !== undefined;
     return '<div class="card job" data-job="' + esc(j.key) + '">' +
       '<div class="profile-head"><h3>' + esc(j.title) + '</h3><span class="score">' + esc(j.score) + '%</span></div>' +
       '<div class="company">' + esc(j.company) + '</div>' +
@@ -151,9 +230,12 @@
       '<div style="margin-top:6px"><span class="badge ' + esc(j.sponsorship || 'unknown') + '">' +
       esc(SPONSOR_TEXT[j.sponsorship] || SPONSOR_TEXT.unknown) + '</span>' +
       (j.years ? '<span class="badge unknown">' + esc(j.years) + '+ yrs</span>' : '') +
+      (hasResumeScore ? '<span class="badge resume">📄 Resume ' + esc(j.resumeScore) + '%</span>' : '') +
       list(j.skills).map((s) => '<span class="tag">' + esc(s) + '</span>').join('') + '</div>' +
       (j.snippet ? '<div class="snippet">' + esc(j.snippet) + '</div>' : '') +
+      (hasResumeScore && j.resumeMissing ? '<div class="meta">Missing: ' + esc(j.resumeMissing) + '</div>' : '') +
       '<div class="actions"><a class="btn small primary" href="' + esc(j.url) + '" target="_blank" rel="noopener">Open job ↗</a>' +
+      '<button class="btn small" data-action="analyze-job" data-key="' + esc(j.key) + '">📄 Check resume</button>' +
       statusButtons + '</div>' +
       '<div class="muted small" style="margin-top:6px">via ' + esc(j.sourceLabel) + ' · found ' + esc(ago(j.discoveredAt)) + '</div>' +
       '</div>';
@@ -289,7 +371,25 @@
     const a = el.dataset.action;
     if (el.tagName === 'A' && el.getAttribute('href') === '#') e.preventDefault();
 
-    if (a === 'new-profile') openProfile(null);
+    if (a === 'analyze-job') openAnalysis(el.dataset.key, el);
+    else if (a === 'close-analysis') $('#analysis-dialog').close();
+    else if (a === 'analyze-pasted') {
+      const result = await call('analyzeText', [$('#dialog-jd').value, el.dataset.title], el);
+      result.job.url = el.dataset.url;
+      $('#analysis-body').innerHTML = renderAnalysis(result);
+    } else if (a === 'analyze-text') {
+      if (!state.resume) {
+        toast('Add your resume above first', true);
+        return;
+      }
+      const result = await call('analyzeText', [$('#jd-text').value, $('#jd-title').value.trim()], el);
+      $('#jd-result').innerHTML = '<div class="card">' + renderAnalysis(result) + '</div>';
+      $('#jd-result').scrollIntoView({ behavior: 'smooth' });
+    } else if (a === 'save-resume-text') {
+      setState(await call('saveResumeText', [$('#resume-text').value], el, 'Resume saved. Job matches were re-scored.'));
+    } else if (a === 'delete-resume') {
+      if (confirm('Remove your resume from JobRadar?')) setState(await call('deleteResume', [], el, 'Resume removed'));
+    } else if (a === 'new-profile') openProfile(null);
     else if (a === 'go-settings') showView('settings');
     else if (a === 'edit-profile') openProfile(state.profiles.find((p) => p.id === el.dataset.id));
     else if (a === 'close-dialog') $('#profile-dialog').close();
@@ -334,6 +434,23 @@
       } finally {
         el.textContent = 'Scan now';
       }
+    }
+  });
+
+  document.addEventListener('change', async (e) => {
+    if (e.target.id !== 'resume-file' || !e.target.files.length) return;
+    const file = e.target.files[0];
+    if (file.size > 5 * 1024 * 1024) {
+      toast('That file is larger than 5 MB', true);
+      return;
+    }
+    toast('Reading ' + file.name + '…');
+    try {
+      const base64 = await readFileBase64(file);
+      setState(await call('uploadResume', [{ name: file.name, mimeType: file.type, base64 }], e.target,
+        'Resume saved. Job matches were re-scored.'));
+    } catch (err) {
+      e.target.value = '';
     }
   });
 

@@ -57,6 +57,9 @@ function jobMessage(row, profileNames) {
   lines.push(SPONSOR_LABEL[row.sponsorship] || SPONSOR_LABEL.unknown);
   if (row.years) lines.push('🎓 ' + row.years + '+ years asked');
   lines.push('⭐ Match ' + row.score + '%' + (row.skills ? ' · ' + escapeHtml(row.skills) : ''));
+  if (row.resumeScore !== '' && row.resumeScore !== undefined && row.resumeScore !== null) {
+    lines.push('📄 Resume match ' + row.resumeScore + '%' + (row.resumeMissing ? ' · missing ' + escapeHtml(row.resumeMissing) : ''));
+  }
   lines.push('', '<i>via ' + escapeHtml((SOURCES[row.source] || {}).label || row.source) + '</i>');
   return lines.join('\n');
 }

@@ -3,8 +3,11 @@
 const JOB_HEADERS = [
   'key', 'dedupeKey', 'source', 'title', 'company', 'location', 'workplace', 'employment', 'url',
   'postedAt', 'discoveredAt', 'salaryMin', 'salaryMax', 'salaryText', 'sponsorship', 'years',
-  'profiles', 'skills', 'score', 'status', 'notified', 'snippet',
+  'profiles', 'skills', 'score', 'status', 'notified', 'snippet', 'resumeScore', 'resumeMissing',
 ];
+const DESC_HEADERS = ['key', 'text'];
+const RESUME_HEADERS = ['updatedAt', 'fileName', 'text'];
+const MAX_CELL_CHARS = 45000;
 const PROFILE_HEADERS = ['id', 'json', 'updatedAt'];
 const SEEN_HEADERS = ['key', 'at'];
 const RUN_HEADERS = ['at', 'durationMs', 'fetched', 'candidates', 'newMatches', 'notified', 'errors'];
@@ -49,7 +52,15 @@ function putSettings(settings) {
   props().setProperty('SETTINGS', JSON.stringify(settings));
 }
 
+let dbCache = null;
+
 function db() {
+  if (dbCache) return dbCache;
+  dbCache = openDb();
+  return dbCache;
+}
+
+function openDb() {
   const id = props().getProperty('SPREADSHEET_ID');
   if (id) {
     try {
@@ -72,6 +83,9 @@ function sheet(name, headers) {
     sh.setFrozenRows(1);
     const blank = ss.getSheetByName('Sheet1');
     if (blank && ss.getSheets().length > 1) ss.deleteSheet(blank);
+  } else if (sh.getLastColumn() < headers.length) {
+    // Columns added in a newer version go on the end, so older rows stay valid.
+    sh.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold');
   }
   return sh;
 }
@@ -150,7 +164,65 @@ function pruneJobs(days) {
     sh.getRange(2, 1, keep.length, JOB_HEADERS.length).setNumberFormat('@')
       .setValues(keep.map((r) => toRow(r, JOB_HEADERS)));
   }
+  pruneDescriptions(new Set(keep.map((r) => r.key)));
   return rows.length - keep.length;
+}
+
+function saveDescriptions(entries) {
+  if (!entries.length) return;
+  const sh = sheet('Descriptions', DESC_HEADERS);
+  sh.getRange(sh.getLastRow() + 1, 1, entries.length, 2).setNumberFormat('@')
+    .setValues(entries.map((e) => [e.key, String(e.text || '').slice(0, MAX_CELL_CHARS)]));
+}
+
+function readDescriptions() {
+  const out = {};
+  readRows(sheet('Descriptions', DESC_HEADERS), DESC_HEADERS).forEach((r) => { out[r.key] = String(r.text || ''); });
+  return out;
+}
+
+function readDescription(key) {
+  const sh = sheet('Descriptions', DESC_HEADERS);
+  const cell = sh.getRange('A:A').createTextFinder(key).matchEntireCell(true).findNext();
+  return cell ? String(sh.getRange(cell.getRow(), 2).getValue() || '') : '';
+}
+
+function pruneDescriptions(keepKeys) {
+  const sh = sheet('Descriptions', DESC_HEADERS);
+  const rows = readRows(sh, DESC_HEADERS);
+  const keep = rows.filter((r) => keepKeys.has(r.key));
+  if (keep.length === rows.length) return;
+  sh.getRange(2, 1, rows.length, 2).clearContent();
+  if (keep.length) sh.getRange(2, 1, keep.length, 2).setValues(keep.map((r) => [r.key, r.text]));
+}
+
+function getResume() {
+  const rows = readRows(sheet('Resume', RESUME_HEADERS), RESUME_HEADERS);
+  return rows.length && rows[0].text ? rows[0] : null;
+}
+
+function putResume(fileName, text) {
+  const sh = sheet('Resume', RESUME_HEADERS);
+  sh.getRange(2, 1, 1, 3).setNumberFormat('@')
+    .setValues([[new Date().toISOString(), fileName, String(text).slice(0, MAX_CELL_CHARS)]]);
+}
+
+function clearResume() {
+  const sh = sheet('Resume', RESUME_HEADERS);
+  if (sh.getLastRow() > 1) sh.deleteRows(2, sh.getLastRow() - 1);
+}
+
+function writeResumeScores(scores) {
+  const sh = jobsSheet();
+  const last = sh.getLastRow();
+  if (last < 2) return;
+  const keys = sh.getRange(2, 1, last - 1, 1).getValues();
+  const col = JOB_HEADERS.indexOf('resumeScore') + 1;
+  const values = sh.getRange(2, col, last - 1, 2).getValues();
+  keys.forEach((r, i) => {
+    if (r[0] in scores) values[i] = [scores[r[0]].score, scores[r[0]].missing];
+  });
+  sh.getRange(2, col, last - 1, 2).setValues(values);
 }
 
 function readProfiles() {

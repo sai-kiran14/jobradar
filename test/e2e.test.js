@@ -135,3 +135,85 @@ test('seeding a new profile does not alert an existing profile about month-old j
   assert.ok(gas.run(`readJobs().some(j => j.key === 'ashby:linear-month-old')`), 'stored for the dashboard');
   assert.equal(run.notified, 0);
 });
+
+const RESUME_TXT = `Sai Example, Software Engineer
+Skills: TypeScript, React, Node.js, PostgreSQL, AWS, Docker, Git, GraphQL
+Experience
+Acme, Software Engineer, Jan 2021 - Present
+- Built React and TypeScript product features used by 50k customers
+- Ran Node.js GraphQL services on AWS with Docker
+Education: B.S. Computer Science`;
+
+function b64(text) {
+  return Buffer.from(text, 'utf8').toString('base64');
+}
+
+test('resume: upload re-scores stored jobs, powers Check resume and alerts', () => {
+  const { gas, ashby } = setupWorld();
+  gas.run(`saveTelegramToken('123456789:${'A'.repeat(35)}')`);
+  gas.run('connectTelegramChat()');
+  gas.run(`saveProfile({ name: 'Engineers', titleKeywords: 'engineer' })`);
+  gas.run('runScan()');
+  assert.equal(gas.run(`readJobs().filter(j => j.resumeScore !== '').length`), 0);
+
+  gas.run(`uploadResume({ name: 'resume.txt', mimeType: 'text/plain', base64: ${JSON.stringify(b64(RESUME_TXT))} })`);
+  assert.equal(gas.drive.calls.length, 0, 'text files never touch Drive');
+  const info = JSON.parse(gas.run('JSON.stringify(getAppState().resume)'));
+  assert.equal(info.fileName, 'resume.txt');
+  assert.ok(info.skills.includes('TypeScript') && info.skills.includes('GraphQL'));
+  const scored = JSON.parse(gas.run(`JSON.stringify(readJobs().filter(j => j.resumeScore !== ''))`));
+  assert.ok(scored.length > 0, 'stored jobs re-scored');
+
+  const key = scored[0].key;
+  const res = JSON.parse(gas.run(`JSON.stringify(analyzeJob(${JSON.stringify(key)}))`));
+  assert.ok(res.analysis.matched.length + res.analysis.missing.length > 0);
+  assert.ok(res.analysis.suggestions.length > 0);
+  assert.equal(res.job.key, key);
+
+  const fresh = JSON.parse(JSON.stringify(ashby.jobs[4]));
+  Object.assign(fresh, { id: 'resume-new', title: 'Product Engineer, Growth', publishedAt: new Date().toISOString(),
+    descriptionPlain: 'Requirements:\nTypeScript and React\nExperience with Kubernetes and Kafka\nNice to have:\nGo' });
+  ashby.jobs.push(fresh);
+  gas.run('runScan()');
+  const alert = gas.telegram.filter((t) => t.method === 'sendMessage' && t.payload.reply_markup).pop();
+  assert.match(alert.payload.text, /📄 Resume match \d+% · missing (Kafka, Kubernetes|Kubernetes, Kafka)/);
+
+  gas.run('deleteResume()');
+  assert.equal(gas.run(`readJobs().filter(j => j.resumeScore !== '').length`), 0, 'scores cleared with the resume');
+  assert.throws(() => gas.run(`analyzeJob(${JSON.stringify(key)})`), /Add your resume/);
+});
+
+test('resume: PDF goes through a temporary Google Doc that is always deleted', () => {
+  const { gas } = setupWorld();
+  gas.drive.exportText = RESUME_TXT;
+  gas.run(`uploadResume({ name: 'cv.pdf', mimeType: 'application/pdf', base64: ${JSON.stringify(b64('%PDF-1.4 fake'))} })`);
+  const [up, exp, del] = gas.drive.calls;
+  assert.equal(up.method, 'post');
+  assert.match(up.url, /upload\/drive\/v3\/files\?uploadType=multipart/);
+  assert.match(up.contentType, /^multipart\/related; boundary=/);
+  assert.equal(up.auth, 'Bearer oauth-token');
+  assert.match(exp.url, /files\/tmpdoc1\/export\?mimeType=text%2Fplain/);
+  assert.equal(del.method, 'delete');
+  assert.equal(gas.run('getResume().fileName'), 'cv.pdf');
+
+  gas.drive.calls.length = 0;
+  gas.drive.failExport = true;
+  assert.throws(() => gas.run(`uploadResume({ name: 'cv2.pdf', mimeType: 'application/pdf', base64: ${JSON.stringify(b64('%PDF'))} })`), /Google Drive returned 500/);
+  assert.equal(gas.drive.calls.pop().method, 'delete', 'temp doc deleted even when export fails');
+  assert.equal(gas.run('getResume().fileName'), 'cv.pdf', 'old resume kept');
+  assert.throws(() => gas.run(`uploadResume({ name: 'x.png', mimeType: 'image/png', base64: ${JSON.stringify(b64('png'))} })`), /PDF, Word/);
+});
+
+test('resume: jobs saved before descriptions ask for a pasted description', () => {
+  const { gas } = setupWorld();
+  gas.run(`saveProfile({ name: 'Engineers', titleKeywords: 'engineer' })`);
+  gas.run('runScan()');
+  gas.run(`saveResumeText(${JSON.stringify(RESUME_TXT)})`);
+  gas.run(`(function () { const sh = sheet('Descriptions', DESC_HEADERS); sh.deleteRows(2, sh.getLastRow() - 1); })()`);
+  const key = gas.run('readJobs()[0].key');
+  const res = JSON.parse(gas.run(`JSON.stringify(analyzeJob(${JSON.stringify(key)}))`));
+  assert.equal(res.needsDescription, true);
+  const pasted = JSON.parse(gas.run(`JSON.stringify(analyzeText('Requirements: TypeScript, React and Kubernetes. ' + 'x'.repeat(100), 'Frontend Engineer'))`));
+  assert.ok(pasted.analysis.matched.some((s) => s.name === 'React'));
+  assert.throws(() => gas.run(`analyzeText('too short', '')`), /full job description/);
+});

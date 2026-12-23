@@ -98,7 +98,7 @@
   .steps { margin: 6px 0 10px; padding-left: 20px; }
   .steps li { margin: 4px 0; }
   .ok { color: var(--good); font-weight: 600; }
-  .tabs { position: fixed; bottom: 0; left: 0; right: 0; display: grid; grid-template-columns: repeat(4, 1fr);
+  .tabs { position: fixed; bottom: 0; left: 0; right: 0; display: grid; grid-template-columns: repeat(5, 1fr);
     background: var(--card); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); z-index: 5; }
   .tabs button { appearance: none; border: 0; background: none; color: var(--muted); font: inherit; font-size: 11.5px;
     padding: 8px 0 9px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 1px; }
@@ -110,7 +110,21 @@
   @media (max-width: 600px) {
     dialog { margin: auto 0 0; width: 100vw; max-width: 100vw; border-radius: 18px 18px 0 0; }
   }
-  #profile-form { padding: 16px 18px 20px; }
+  #profile-form, .dialog-body { padding: 16px 18px 20px; }
+  .ascore { display: flex; align-items: center; gap: 14px; margin: 6px 0 12px; }
+  .ascore b { font-size: 34px; line-height: 1; }
+  .ascore.high b { color: var(--good); } .ascore.mid b { color: var(--warn); } .ascore.low b { color: var(--bad); }
+  .skill { display: inline-block; font-size: 12.5px; padding: 3px 9px; border-radius: 999px; margin: 3px 4px 3px 0; }
+  .skill.have { background: var(--good-soft); color: var(--good); }
+  .skill.miss { background: var(--bad-soft); color: var(--bad); }
+  .skill.miss.preferred, .skill.miss.mentioned { background: var(--warn-soft); color: var(--warn); }
+  .skill.other { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+  .skill small { opacity: .75; }
+  .tips { margin: 6px 0 0; padding-left: 20px; }
+  .tips li { margin: 7px 0; font-size: 14px; }
+  .badge.resume { background: var(--accent-soft); color: var(--accent); }
+  .facts { font-size: 13.5px; color: var(--muted); margin: 4px 0; }
+  input[type=file] { font-size: 14px; }
   .dialog-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
   .dialog-actions { display: flex; justify-content: space-between; margin-top: 16px; }
   #toast { position: fixed; left: 50%; bottom: 86px; transform: translateX(-50%) translateY(20px); background: var(--text);

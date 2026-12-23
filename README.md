@@ -5,6 +5,7 @@ Free and open source. A personal job monitor that runs on Google's servers for f
 - **Dashboard** you can open on your phone or laptop and add to your home screen
 - **Search profiles** with job titles, skills, locations, remote/hybrid, employment type, minimum salary, maximum years of experience asked, and visa sponsorship filters
 - **Telegram alerts** with View, Save and Dismiss buttons
+- **Resume check**: upload your resume (PDF, Word or text) to see a resume match score on every job and in every alert, what matched, what's missing, and what to add before you apply. Works for any pasted job description too, including LinkedIn's
 - **Duplicate detection** across sources
 - **LinkedIn and Indeed shortcuts** for each profile (past hour / past 24h, newest first)
 - **Everything stored in a private Google Sheet** in your own Drive
@@ -35,7 +36,7 @@ Jobs from Remote OK, Remotive, Arbeitnow and Adzuna always link back to the list
 2. Open **Project Settings** (gear icon) and tick **Show "appsscript.json" manifest file in editor**.
 3. Back in the editor, replace the contents of `appsscript.json` with [`src/appsscript.json`](src/appsscript.json).
 4. Delete the default `Code.gs`. For each file in [`src/`](src), click **+** and add it with the same name (no extension):
-   - **Script** files: `Match`, `Links`, `Sources`, `Pipeline`, `Store`, `Telegram`, `Scan`, `Main`
+   - **Script** files: `Match`, `Links`, `Sources`, `Pipeline`, `Resume`, `ResumeFiles`, `Store`, `Telegram`, `Scan`, `Main`
    - **HTML** files: `Index`, `Styles`, `App`
 5. Click **Save**.
 
@@ -53,7 +54,7 @@ clasp open
 ### 2. Authorize and start
 
 1. In the editor, choose the `setup` function in the toolbar and click **Run**.
-2. Google asks for permission. Because this is your own unpublished script, it shows "Google hasn't verified this app": click **Advanced → Go to JobRadar (unsafe)** and **Allow**. The permissions are: your spreadsheets (to store jobs), external requests (to read job sources and talk to Telegram), triggers (to run on a schedule) and email (only used if you turn on the email digest).
+2. Google asks for permission. Because this is your own unpublished script, it shows "Google hasn't verified this app": click **Advanced → Go to JobRadar (unsafe)** and **Allow**. The permissions are: your spreadsheets (to store jobs), external requests (to read job sources and talk to Telegram), triggers (to run on a schedule), email (only used if you turn on the email digest) and Drive files it creates (only the temporary copy used to read an uploaded resume).
 3. `setup` creates the **JobRadar Data** sheet in your Drive and turns on monitoring every 30 minutes.
 
 ### 3. Deploy the web app
@@ -80,6 +81,18 @@ Then go to **Settings → Companies to watch** and add the companies you care ab
 
 After changing files (paste again, or `clasp push`), go to **Deploy → Manage deployments → ✏️ Edit → Version: New version → Deploy**. The `/exec` URL keeps serving the old version until you do. The scheduled scan always uses the latest saved code.
 
+## Resume check
+
+Upload your resume in the **Resume** tab, or paste its text. JobRadar then:
+
+- scores each saved job and new alert against your resume ("📄 Resume match 72% · missing Kubernetes, Kafka");
+- shows, under **📄 Check resume** on any job, what matched, what's missing, and what the posting marks as *required* vs *nice to have*;
+- compares the years of experience and degree asked with what your resume shows;
+- lists other tools the posting names that your resume never mentions;
+- gives concrete suggestions with example bullet points to adapt.
+
+It works without any AI service: about 200 tech skills with their aliases (k8s → Kubernetes, Postgres → PostgreSQL), plus the posting's own headings ("Requirements", "Nice to have"). Your resume stays in your own data sheet. PDF and Word files are converted to text through a temporary Google Doc in your Drive, which is deleted right after.
+
 ## How matching works
 
 - **Job titles**: the title must contain at least one (whole-word match, so `java` does not match `JavaScript`).
@@ -99,7 +112,7 @@ Google's free quotas for a personal account allow 90 minutes of scheduled run ti
 npm test   # unit tests + an end-to-end scan against recorded API responses
 ```
 
-`Match.gs`, `Links.gs`, `Sources.gs` and `Pipeline.gs` are pure functions and run in Node. The tests run the rest of the code against in-memory fakes of the Apps Script services (`test/gas-mocks.js`).
+`Match.gs`, `Links.gs`, `Sources.gs`, `Pipeline.gs` and `Resume.gs` are pure functions and run in Node. The tests run the rest of the code against in-memory fakes of the Apps Script services (`test/gas-mocks.js`).
 
 ## Contributing
 

@@ -182,7 +182,12 @@ function scanOnce() {
   addSeen(rejected.concat(seeding ? deferred : []).map((j) => j.key));
   const nowIso = new Date().toISOString();
   const rows = matched.map((m) => buildRow(m.job, m.matches, nowIso));
+  const resume = getResume();
+  if (resume) {
+    rows.forEach((row, i) => Object.assign(row, resumeFields(resume.text, matched[i].job.description, row.title)));
+  }
   appendJobs(rows);
+  saveDescriptions(matched.map((m) => ({ key: m.job.key, text: m.job.description })));
   run.newMatches = rows.length;
 
   const seededIds = stored.filter((p) => p.seeded).map((p) => p.id);
@@ -214,6 +219,15 @@ function scanOnce() {
   run.durationMs = Date.now() - started;
   recordRun(run);
   return run;
+}
+
+function resumeFields(resumeText, description, title) {
+  const a = analyzeResume(resumeText, description, title);
+  if (!a.matched.length && !a.missing.length) return { resumeScore: '', resumeMissing: '' };
+  return {
+    resumeScore: a.score,
+    resumeMissing: a.missing.filter((s) => s.importance === 'required').slice(0, 4).map((s) => s.name).join(', '),
+  };
 }
 
 function maybePrune() {
